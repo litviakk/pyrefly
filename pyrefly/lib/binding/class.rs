@@ -421,8 +421,17 @@ impl<'a> BindingsBuilder<'a> {
         let django_field_info = self.extract_django_fields_from_class_body(&field_definitions);
         let mut fields = SmallMap::with_capacity(field_definitions.len());
         for (name, (definition, range)) in field_definitions.into_iter_hashed() {
-            if let ClassFieldDefinition::AssignedInBody { value, .. } = &definition
-                && let ExprOrBinding::Expr(e) = value.as_ref()
+            let is_django_relation_candidate = matches!(
+                &definition,
+                ClassFieldDefinition::AssignedInBody {
+                    value: ExprOrBinding::Expr(expr),
+                    ..
+                } if expr.as_call_expr().is_some()
+            );
+            if let ClassFieldDefinition::AssignedInBody {
+                value: ExprOrBinding::Expr(e),
+                ..
+            } = &definition
             {
                 self.extract_pydantic_config_dict(e, &name, &mut pydantic_config_dict);
             }
@@ -457,7 +466,10 @@ impl<'a> BindingsBuilder<'a> {
                 range,
                 definition,
             };
-            self.insert_binding(key_field, binding);
+            let field_idx = self.insert_binding(key_field, binding);
+            if is_django_relation_candidate {
+                self.record_django_relation_field(field_idx);
+            }
         }
 
         self.bind_current_as(
