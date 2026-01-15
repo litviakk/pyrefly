@@ -43,6 +43,7 @@ use pyrefly_util::visit::VisitMut;
 use ruff_python_ast::name::Name;
 use ruff_text_size::TextRange;
 use starlark_map::Hashed;
+use starlark_map::small_map::SmallMap;
 use starlark_map::small_set::SmallSet;
 use vec1::Vec1;
 
@@ -55,10 +56,13 @@ use crate::alt::answers::SolutionsEntry;
 use crate::alt::answers::SolutionsTable;
 use crate::alt::answers::TraceSideEffects;
 use crate::alt::traits::Solve;
+use crate::alt::types::class_metadata::ClassSynthesizedFields;
+use crate::alt::types::class_metadata::DjangoReverseRelationIndex;
 use crate::binding::binding::AnyIdx;
 use crate::binding::binding::Binding;
 use crate::binding::binding::Exported;
 use crate::binding::binding::Key;
+use crate::binding::binding::KeyDjangoRelations;
 use crate::binding::binding::KeyExport;
 use crate::binding::binding::KeyTypeAlias;
 use crate::binding::binding::LambdaParamId;
@@ -1578,6 +1582,7 @@ pub struct ThreadState {
     /// is pushed here. When the nested call takes its sink, the previous
     /// one is restored.
     trace_sink_stack: RefCell<Vec<Option<TraceSideEffects>>>,
+    django_reverse_relations: RefCell<Option<Arc<DjangoReverseRelationIndex>>>,
 }
 
 impl ThreadState {
@@ -1590,6 +1595,7 @@ impl ThreadState {
             lambda_param_vars: RefCell::new(FxHashMap::default()),
             trace_sink: RefCell::new(None),
             trace_sink_stack: RefCell::new(Vec::new()),
+            django_reverse_relations: RefCell::new(None),
         }
     }
 
@@ -1939,6 +1945,37 @@ impl<'a, Ans: LookupAnswer> AnswersSolver<'a, Ans> {
 
     fn recursion_limit_config(&self) -> Option<RecursionLimitConfig> {
         self.thread_state.recursion_limit_config
+    }
+
+    pub fn django_reverse_relations_index(&self) -> Arc<DjangoReverseRelationIndex> {
+        if let Some(index) = self.thread_state.django_reverse_relations.borrow().clone() {
+            return index;
+        }
+
+        let mut combined: SmallMap<Class, ClassSynthesizedFields> = SmallMap::new();
+        for module in self.answers.modules() {
+            let Some(index) =
+                self.answers
+                    .get(module, None, &KeyDjangoRelations, self.thread_state)
+            else {
+                continue;
+            };
+            for (class, fields) in index.iter() {
+                match combined.get_mut(class) {
+                    Some(existing) => {
+                        let merged = existing.clone().combine(fields.clone());
+                        *existing = merged;
+                    }
+                    None => {
+                        combined.insert(class.clone(), fields.clone());
+                    }
+                }
+            }
+        }
+
+        let index = Arc::new(DjangoReverseRelationIndex::new(combined));
+        *self.thread_state.django_reverse_relations.borrow_mut() = Some(index.clone());
+        index
     }
 
     pub fn for_display(&self, t: Type) -> Type {
