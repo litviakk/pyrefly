@@ -245,6 +245,9 @@ macro_rules! dispatch_anyidx {
             AnyIdx::KeyVarianceCheck(idx) => {
                 $self.$method::<$crate::binding::binding::KeyVarianceCheck>(*idx)
             }
+            AnyIdx::KeyDjangoRelations(idx) => {
+                $self.$method::<$crate::binding::binding::KeyDjangoRelations>(*idx)
+            }
         }
     };
     // Pattern for methods that take idx (dereferenced) and additional arguments
@@ -320,6 +323,9 @@ macro_rules! dispatch_anyidx {
             AnyIdx::KeyVarianceCheck(idx) => {
                 $self.$method::<$crate::binding::binding::KeyVarianceCheck>(*idx, $($args),+)
             }
+            AnyIdx::KeyDjangoRelations(idx) => {
+                $self.$method::<$crate::binding::binding::KeyDjangoRelations>(*idx, $($args),+)
+            }
         }
     };
 }
@@ -367,6 +373,7 @@ pub enum AnyExportedKey {
     KeyVariance(KeyVariance),
     KeyExport(KeyExport),
     KeyClassMetadata(KeyClassMetadata),
+    KeyDjangoRelations(KeyDjangoRelations),
     KeyClassMro(KeyClassMro),
     KeyAbstractClassCheck(KeyAbstractClassCheck),
     KeyClassSubscriptSymmetry(KeyClassSubscriptSymmetry),
@@ -410,6 +417,7 @@ impl AnyExportedKey {
             AnyExportedKey::KeyDjangoRelations(_) => ChangedExport::DjangoRelations,
             AnyExportedKey::KeyClassMro(k) => ChangedExport::ClassDefIndex(k.0),
             AnyExportedKey::KeyAbstractClassCheck(k) => ChangedExport::ClassDefIndex(k.0),
+            AnyExportedKey::KeyClassSubscriptSymmetry(k) => ChangedExport::ClassDefIndex(k.0),
             AnyExportedKey::KeyTypeAlias(k) => ChangedExport::TypeAliasIndex(k.0),
         }
     }
@@ -761,8 +769,21 @@ impl Keyed for KeyDjangoRelations {
     fn to_anyidx(idx: Idx<Self>) -> AnyIdx {
         AnyIdx::KeyDjangoRelations(idx)
     }
+    fn range_with(_idx: Idx<Self>, _bindings: &Bindings) -> TextRange
+    where
+        BindingTable: TableKeyed<Self, Value = BindingEntry<Self>>,
+    {
+        TextRange::default()
+    }
+    fn try_to_anykey(&self) -> Option<AnyExportedKey> {
+        Some(AnyExportedKey::KeyDjangoRelations(self.clone()))
+    }
 }
-impl Exported for KeyDjangoRelations {}
+impl Exported for KeyDjangoRelations {
+    fn to_anykey(&self) -> AnyExportedKey {
+        AnyExportedKey::KeyDjangoRelations(self.clone())
+    }
+}
 impl Keyed for KeyClassMro {
     const EXPORTED: bool = true;
     type Value = BindingClassMro;
